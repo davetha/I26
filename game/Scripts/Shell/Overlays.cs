@@ -222,7 +222,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
     private I76.Formats.Input.RumbleMode _savedRumble;
     private int _savedRumbleStrength;
     private bool _savedSteering;
-    private bool _savedAutoReverse, _savedModern, _savedForce, _savedCheckpoints, _savedHidden, _savedTurrets, _savedCb, _savedUpdate, _savedCrosshair, _savedBriefing, _savedTurrets1997, _savedSkipIntro, _savedSmooth;
+    private bool _savedAutoReverse, _savedModern, _savedForce, _savedCheckpoints, _savedHidden, _savedTurrets, _savedCb, _savedUpdate, _savedCrosshair, _savedBriefing, _savedTurrets1997, _savedSkipIntro, _savedSmooth, _savedCutscenes3D;
     private int _savedRate, _savedDownloads, _savedHudTop, _savedHudBottom;
     private I76.Sim.Views.ChaseHudPosition _savedHudPosition;
     /// <summary>The original's six check rows and their bits (Nitro's sheet has only Arcade Phys. and Unlim. Wiper Fluid).</summary>
@@ -267,6 +267,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
     public const string SmoothTerrainRow = "Smooth Terrain";
     /// <summary>The port's Skip Intro Movies row (<see cref="ShellSettings.SkipIntro"/>) in the front end's and the mission menu's Play Options.</summary>
     public const string SkipIntroRow = "Skip Intro Movies";
+    public const string Cutscenes3DRow = "3D Cutscenes";
     /// <summary>The port's two Chase HUD rows (<see cref="ShellSettings.HudTopRow"/> and <see cref="ShellSettings.HudBottomRow"/>): the size
     /// of each half of the external instruments over a chase view, stepped 1/4, 1/2, 1/1.</summary>
     public const string HudTopPartRow = "Chase HUD Top Part", HudBottomPartRow = "Chase HUD Bottom Part";
@@ -300,6 +301,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         _savedSteering = s.AssistedSteering;
         _savedSkipIntro = s.SkipIntro;
         _savedSmooth = s.SmoothTerrain;
+        _savedCutscenes3D = s.Cutscenes3D;
         _savedHudTop = s.HudTopRow;
         _savedHudBottom = s.HudBottomRow;
         _savedHudPosition = s.HudPosition;
@@ -374,6 +376,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
         // Smooth Terrain (docs/deviations.md): the modern look draws the smoothed terrain and the cars drive and collide on it, cliffs
         // and all, not the original's stepped heightfield; from the next mission start, in either look; a network game plays the host's
         Toggle(PortRows[20], () => s.SmoothTerrain, () => s.SmoothTerrain = !s.SmoothTerrain);
+        Toggle(Cutscenes3DRow, () => s.Cutscenes3D, () => I76.Game.Assets.Cutscenes3D.Enabled = s.Cutscenes3D = !s.Cutscenes3D);
         Add(350, 438, "Done", Done, Small);
         Add(402, 438, "Cancel", Cancel, Small);
     }
@@ -416,6 +419,7 @@ public sealed class PlayOptionsScreen : ScrollingOverlayScreen
     {
         var s = Shell.Settings;
         s.CbVoice = _savedCb; s.UpdateCheck = _savedUpdate; s.ChaseCrosshair = _savedCrosshair; s.RumbleMode = _savedRumble; s.RumbleStrength = _savedRumbleStrength; s.BriefingWhileLoading = _savedBriefing; s.Turrets1997 = _savedTurrets1997; s.SkipIntro = _savedSkipIntro; s.SmoothTerrain = _savedSmooth;
+        I76.Game.Assets.Cutscenes3D.Enabled = s.Cutscenes3D = _savedCutscenes3D;
         s.HudTopRow = _savedHudTop; s.HudBottomRow = _savedHudBottom; s.HudPosition = _savedHudPosition;
         I76.Game.Sim.SimDriver.AssistedSteering = s.AssistedSteering = _savedSteering;
         s.PlayOptions = _savedFlags; s.AutoReverse = _savedAutoReverse; s.ModernPhysics = _savedModern; s.ForceFeedback = _savedForce; s.Checkpoints = _savedCheckpoints;

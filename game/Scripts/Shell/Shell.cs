@@ -1214,6 +1214,7 @@ public sealed class ShellSettings
     public bool AssistedSteering { get; set; } = true;
     /// <summary>The port's own: a texture pack's upscaled world, car and cockpit textures in the modern look (HdTextures); on unless the player turned it off.</summary>
     public bool HdTextures { get; set; } = true;
+    public bool Cutscenes3D { get; set; } = true;
     /// <summary>The port's own: the brake key on a stopped car shifts into reverse, accelerate on a reversing one into drive (Play Options; off, as the original).</summary>
     public bool AutoReverse { get; set; }
     /// <summary>
@@ -1573,10 +1574,12 @@ public sealed class ShellSettings
         s.HiFiAudio = (bool)c.GetValue("port", "hd_sounds", true);
         // no version step: absent, a pack's textures are drawn
         s.HdTextures = (bool)c.GetValue("port", "hd_textures", true);
+        s.Cutscenes3D = (bool)c.GetValue("port", "cutscenes_3d", true);
         HdAssets.Enabled = s.HdMenuArt;
         I76.Game.Assets.HiFiAudio.Enabled = s.HiFiAudio;
         I76.Game.Sim.SimDriver.AssistedSteering = s.AssistedSteering;
         I76.Game.Assets.HdTextures.Enabled = s.HdTextures;
+        I76.Game.Assets.Cutscenes3D.Enabled = s.Cutscenes3D;
         return s;
     }
 
@@ -1627,6 +1630,7 @@ public sealed class ShellSettings
         c.SetValue("port", "hd_menu_art", HdMenuArt);
         if (!HiFiAudio) c.SetValue("port", "hd_sounds", false);
         if (!HdTextures) c.SetValue("port", "hd_textures", false);
+        if (!Cutscenes3D) c.SetValue("port", "cutscenes_3d", false);
         c.SetValue("shell", "graphics", Graphics);
         c.SetValue("shell", "audio", Audio);
         // the other game's flags and difficulty stay as the file has them
@@ -1694,7 +1698,7 @@ public sealed class ShellSettings
         {
             "assisted_steering", "auto_reverse", "briefing_while_loading", "brush_impacts", "camera_return", "car_interiors", "car_reset",
             "cb_mic", "cb_radio", "cb_voice", "chase_crosshair", "checkpoints", "cloud_shadows", "clouds", "coop_damage", "coop_own_car",
-            "coop_rolling_start", "coop_scale", "crash_blur", "dash_3d", "dev_fps", "developer", "developer_tools", "draw_distance",
+            "coop_rolling_start", "coop_scale", "crash_blur", "cutscenes_3d", "dash_3d", "dev_fps", "developer", "developer_tools", "draw_distance",
             "editor_music", "force_feedback", "fov", "garage_3d", "hd_menu_art", "hd_sounds", "hd_textures", "hidden_content", "host_crosshair",
             "host_smooth_terrain", "host_turret_slew", "hud_bottom_row", "hud_position", "hud_top_row", "ignition_stays_on",
             "keep_mouse_in_window", "keyboard_steering", "lamp_halo", "lamp_ramp", "log_file", "look_1997", "map_downloads", "max_fps",

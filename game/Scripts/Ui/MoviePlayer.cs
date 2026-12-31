@@ -15,6 +15,8 @@ namespace I76.Game.Ui;
 /// in place of the movie's own sound (track 0, the only one the games' movies
 /// have): it starts with the first frame and the picture follows it as it is
 /// heard (<see cref="MovieClock"/>); the end logs how the two met.
+/// With 3D Cutscenes on, the thread also traces each picture into polygons and the engine draws those (<see cref="Cutscene3DStage"/>); a machine
+/// too slow for that gets the movie's own pixels from there on, and the log says so.
 /// </summary>
 public partial class MoviePlayer : CanvasLayer
 {
@@ -51,7 +53,7 @@ public partial class MoviePlayer : CanvasLayer
     private Thread? _thread;
     private volatile bool _stop;
     private volatile bool _decoded;
-    private readonly ConcurrentQueue<(int Index, byte[] Rgba, byte[]? Pal)> _frames = new();
+    private readonly ConcurrentQueue<(int Index, byte[] Rgba, byte[]? Pal, Cutscene3DStage.Facets? Facets)> _frames = new();
     private readonly ConcurrentQueue<Vector2[]> _sound = new();
     private int Ahead => OverLoad ? 60 : 20;   // frames decoded ahead of the picture (4 s over a load, its sound with them)
     private TextureRect _view = null!;
@@ -69,6 +71,12 @@ public partial class MoviePlayer : CanvasLayer
         .Split(';', StringSplitOptions.RemoveEmptyEntries).Select(t => t.Split('@')).Where(p => p.Length == 2 && int.TryParse(p[1], out _))
         .Select(p => (p[0], int.Parse(p[1])))];
     private int _drawn;
+    private Cutscene3DStage? _stage;
+    /// <summary>The frame due on screen, for the tracing thread to see that it falls behind; the last it has queued.</summary>
+    private volatile int _due, _queued = -1;
+    private int _late;
+    /// <summary>Capture hook: I76_MOVIE_WAIT=1 has the picture wait for a decoder or tracer slower than a capture that runs faster than real time.</summary>
+    private readonly bool _wait = System.Environment.GetEnvironmentVariable("I76_MOVIE_WAIT") == "1";
     private SubViewport? _pass;
     private ColorRect? _debandRect;
     private AudioStreamGeneratorPlayback? _out;
@@ -107,7 +115,14 @@ public partial class MoviePlayer : CanvasLayer
             TextureFilter = Faithful ? CanvasItem.TextureFilterEnum.Nearest : CanvasItem.TextureFilterEnum.Linear,
         };
         AddChild(_view);
-        if (_deband)
+        if (Assets.Cutscenes3D.Active)
+        {
+            _stage = new Cutscene3DStage(_movie.Width, _movie.Height, Faithful, DisplayServer.WindowGetSize());
+            AddChild(_stage);
+            _view.Texture = _stage.Texture;
+            GD.Print($"movie {System.IO.Path.GetFileName(Path)}: 3D Cutscenes, traced as it plays");
+        }
+        else if (_deband)
         {
             // pass 1 at the movie's own size into a half-float target (so the smoothed colours keep their precision), pass 2 scales it up
             _pass = new SubViewport
@@ -165,33 +180,67 @@ public partial class MoviePlayer : CanvasLayer
         bool wide = track >= 0 && m.Is16Bit(0), stereo = track >= 0 && m.Stereo(0);
         try
         {
+            if (_stage is not null && !Trace(track, wide, stereo)) { _decoded = true; return; }
             while (!_stop)
             {
                 if (_frames.Count >= Ahead) { Thread.Sleep(5); continue; }
                 int index = m.Position;
                 if (!m.NextFrame(track < 0 ? null : (t, pcm) => { if (t == track) _sound.Enqueue(Samples(pcm, wide, stereo)); })) break;
                 var px = m.Pixels; var pal = m.Palette;
-                if (_deband)
+                if (_deband && _stage is null)
                 {
                     var rgbaPal = new byte[1024 + _movie.BlockTypes.Length];   // the palette, then the block types
                     for (int i = 0; i < 256; i++) { rgbaPal[i * 4] = pal[i * 3]; rgbaPal[i * 4 + 1] = pal[i * 3 + 1]; rgbaPal[i * 4 + 2] = pal[i * 3 + 2]; rgbaPal[i * 4 + 3] = 255; }
                     _movie.BlockTypes.CopyTo(rgbaPal, 1024);
-                    _frames.Enqueue((index, (byte[])px.Clone(), rgbaPal));
+                    _frames.Enqueue((index, (byte[])px.Clone(), rgbaPal, null));
                     _produced++;
                     continue;
                 }
-                var rgba = new byte[m.Width * m.Height * 4];
-                for (int i = 0, o = 0; i < px.Length; i++, o += 4)
-                {
-                    int c = px[i] * 3;
-                    rgba[o] = pal[c]; rgba[o + 1] = pal[c + 1]; rgba[o + 2] = pal[c + 2]; rgba[o + 3] = 255;
-                }
-                _frames.Enqueue((index, rgba, null));
+                _frames.Enqueue((index, Rgba(px, pal), null, null));
+                _queued = index;
                 _produced++;
             }
         }
         catch (System.Exception ex) { GD.PrintErr($"movie {Path}: {ex.Message}"); }
         _decoded = true;
+    }
+
+    private static byte[] Rgba(byte[] px, byte[] pal)
+    {
+        var rgba = new byte[px.Length * 4];
+        for (int i = 0, o = 0; i < px.Length; i++, o += 4)
+        {
+            int c = px[i] * 3;
+            rgba[o] = pal[c]; rgba[o + 1] = pal[c + 1]; rgba[o + 2] = pal[c + 2]; rgba[o + 3] = 255;
+        }
+        return rgba;
+    }
+
+    /// <summary>3D Cutscenes: decodes and traces up to the movie's end (false), or until it has fallen a second behind the picture; then the movie goes on as pixels (true).</summary>
+    private bool Trace(int track, bool wide, bool stereo)
+    {
+        var m = _movie;
+        var tracer = new CutsceneTracer(m.Width, m.Height, () =>
+            m.NextFrame(track < 0 ? null : (t, pcm) => { if (t == track) _sound.Enqueue(Samples(pcm, wide, stereo)); }) ? ((byte[])m.Pixels.Clone(), (byte[])m.Palette.Clone()) : null);
+        try
+        {
+            for (int index = 0; !_stop; index++)
+            {
+                while (_frames.Count >= Ahead && !_stop) Thread.Sleep(5);
+                if (_hold < 0 && !_wait && _due - index > 1 / m.FrameDuration)
+                {
+                    GD.PushWarning($"movie {System.IO.Path.GetFileName(Path)}: 3D Cutscenes: tracing fell a second behind at frame {index}; the original pixels from here on");
+                    foreach (var (px, pal) in tracer.Untraced()) { _frames.Enqueue((index++, Rgba(px, pal), null, null)); _produced++; }
+                    return true;
+                }
+                if (tracer.Next() is not { } mesh) return false;
+                _frames.Enqueue((index, [], null, Cutscene3DStage.Prepare(mesh)));
+                _queued = index;
+                _produced++;
+            }
+            return false;
+        }
+        finally { tracer.Finish(); }   // (it may be reading the movie still)
     }
 
     /// <summary>PCM as the generator's stereo float frames: unsigned 8-bit or signed 16-bit, mono or interleaved.</summary>
@@ -219,6 +268,7 @@ public partial class MoviePlayer : CanvasLayer
         // black under the picture would stay over the paused game, MovieWatch)
         if (!_started)
         {
+            while (_wait && !_decoded && _frames.IsEmpty) Thread.Sleep(1);
             if (_frames.IsEmpty)
             {
                 if (Watch(0) == MovieStep.NoFirstFrame) { GiveUp("no first frame"); RunOut(); }
@@ -237,12 +287,16 @@ public partial class MoviePlayer : CanvasLayer
         if (_hold >= 0 && _clock.Seconds >= _hold * _movie.FrameDuration) _clock.Set(_hold * _movie.FrameDuration);
         PushSound();
         int want = _clock.Frame;
-        (int Index, byte[] Rgba, byte[]? Pal)? show = null;
+        _due = want;
+        while (_wait && !_decoded && _queued < want) Thread.Sleep(1);
+        if (_stage is not null && !_decoded) _late = Math.Max(_late, want - _queued);
+        (int Index, byte[] Rgba, byte[]? Pal, Cutscene3DStage.Facets? Facets)? show = null;
         while (_frames.TryPeek(out var f) && f.Index <= want) { _frames.TryDequeue(out f); show = f; }
         if (show is { } s)
         {
             if (s.Index == _movie.FrameCount - 1) TellSync();
-            if (s.Pal is not null)
+            if (s.Facets is not null) _stage!.Show(s.Facets);
+            else if (s.Pal is not null)
             {
                 var idx = Image.CreateFromData(_movie.Width, _movie.Height, false, Image.Format.R8, s.Rgba);
                 var pal = Image.CreateFromData(256, 1, false, Image.Format.Rgba8, s.Pal[..1024]);
@@ -259,7 +313,7 @@ public partial class MoviePlayer : CanvasLayer
             else
             {
                 var img = Image.CreateFromData(_movie.Width, _movie.Height, false, Image.Format.Rgba8, s.Rgba);
-                if (_tex is null) { _tex = ImageTexture.CreateFromImage(img); _view.Texture = _tex; }
+                if (_tex is null) { _tex = ImageTexture.CreateFromImage(img); _view.Texture = _tex; _stage?.Stop(); }
                 else _tex.Update(img);
             }
         }
@@ -400,6 +454,7 @@ public partial class MoviePlayer : CanvasLayer
     {
         if (_done) return;
         _done = true;
+        if (_stage is not null) GD.Print($"movie {System.IO.Path.GetFileName(Path)}: 3D Cutscenes: {_queued + 1} of {_movie.FrameCount} pictures ready, at most {_late} late");
         if (_hifi is not null && !_hifiTold && _started)
             GD.Print($"movie {System.IO.Path.GetFileName(Path)}: HiFi Audio: ended at clock {_clock.Seconds:0.000} s (frame {_clock.Frame} of {_movie.FrameCount}), the track heard at {(Heard() is { } h ? $"{h:0.000} s" : "its end")}");
         _stop = true;

@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <RootNamespace>I76.Formats</RootNamespace>
+    <!-- In a development build too: movies are traced as they play (FacetTracer), which unoptimised code is 2.5 times too slow at. -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Imaging/CarMaterials.tsv" LogicalName="CarMaterials.tsv" />

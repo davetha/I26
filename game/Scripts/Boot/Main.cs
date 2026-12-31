@@ -985,6 +985,7 @@ public partial class Main : Node3D
         }
         I76.Game.Net.CbVoice.Active?.ApplyMic(s.CbMic);
         I76.Game.Assets.HiFiAudio.Enabled = s.HiFiAudio;
+        I76.Game.Assets.Cutscenes3D.Enabled = s.Cutscenes3D;
         AudioServer.SetBusMute(0, LaunchOptions.Muted);   // --mute
         Level(AudioMix.Music, (s.Audio[0] - 8) * 2f, s.Audio[0] < 2);
         Level(AudioMix.Sfx, AudioLevels.EffectDb(s.Audio[1]), s.Audio[1] < 2);
